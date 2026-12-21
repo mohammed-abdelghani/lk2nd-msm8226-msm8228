@@ -67,11 +67,15 @@ static int lk2nd_simplefb_dt_update(void *dtb, const char *cmdline,
 	if (resmem_offset < 0)
 		return 0;
 
-	// TODO: Probably want to check if the node already exists
 	snprintf(tmp, sizeof(tmp), "cont-splash@%08x", (uint32_t)fb->base);
-	offset = fdt_add_subnode(dtb, resmem_offset, tmp);
-	if (offset < 0)
-		return 0;
+	offset = fdt_subnode_offset(dtb, resmem_offset, tmp);
+	if (offset >= 0)
+		fdt_delprop(dtb, offset, "reg");
+	else {
+		offset = fdt_add_subnode(dtb, resmem_offset, tmp);
+		if (offset < 0)
+			return 0;
+	}
 
 	ret = fdt_appendprop_addrrange(dtb, resmem_offset, offset, "reg", (uint32_t)fb->base, fb_size);
 	if (ret < 0)
