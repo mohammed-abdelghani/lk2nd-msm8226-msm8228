@@ -12,13 +12,36 @@
 #include <lk2nd/util/cmdline.h>
 
 #define PERSISTENT_RAM_SIG (0x43474244) /* DBGC */
+#define RAMOOPS_KERNMSG_HDR (0x3d3d3d3d) /* ==== */
 
+/*
+ * On-flash ramoops format, as written by the previous kernel's pstore:
+ *
+ * The dump area is split into fixed-size records. Each record starts
+ * with struct pram_buf (the kernel's persistent_ram_buffer): a magic
+ * signature, the payload offset within the record and the payload
+ * size, followed by the payload itself.
+ *
+ * For kernel dumps the payload starts with struct kmsg_hdr: the "===="
+ * magic, a timestamp, a '-' separator, a compression flag ('C' means
+ * the data is zlib compressed, 'N' means raw) and a newline, followed
+ * by the log data.
+ */
 struct pram_buf {
 	uint32_t sig;
 	uint32_t offt;
 	uint32_t size;
 	uint8_t  data[];
 };
+
+struct kmsg_hdr {
+	uint32_t magic;
+	char	 time[17];
+	char     dash;
+	char	 compressed;
+	char     newline;
+	uint8_t  data[];
+} __PACKED;
 
 struct ramoops_region {
 	void   *base;
@@ -130,16 +153,6 @@ static void cmd_oem_ramoops_raw(const char *arg, void *data, unsigned sz)
 	fastboot_stage(region.base, region.size);
 }
 FASTBOOT_REGISTER("oem ramoops raw", cmd_oem_ramoops_raw);
-
-#define RAMOOPS_KERNMSG_HDR 0x3d3d3d3d /* ==== */
-struct kmsg_hdr {
-	uint32_t magic;
-	char	 time[17];
-	char     dash;
-	char	 compressed;
-	char     newline;
-	uint8_t  data[];
-} __PACKED;
 
 static void cmd_oem_ramoops_regions(const char *arg, void *data, unsigned sz)
 {
