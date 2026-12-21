@@ -594,6 +594,10 @@ static void lk2nd_boot_label(struct label *label)
 	unsigned int kernel_size, ramdisk_size = 0;
 	struct load_addrs addrs;
 	void *kernel_scratch;
+	struct filehandle *kfile;
+	struct file_stat kstat;
+	struct kernel64_hdr kbuf;
+	bool compressed;
 	int ret, i = 0;
 
 	dprintf(INFO, "Trying to boot '%s'\n", label->name);
@@ -617,31 +621,6 @@ static void lk2nd_boot_label(struct label *label)
 		fs_close_file(fileh);
 	}
 
-	ret = fs_load_file(label->kernel, scratch, scratch_size);
-	if (ret < 0) {
-		dprintf(INFO, "Failed to load the kernel: %d\n", ret);
-		return;
-	}
-
-	kernel_size = ((ret >> 4) + 1) << 4;
-	if (kernel_size > scratch_size) {
-		dprintf(INFO, "Kernel too big for scratch: %u\n", kernel_size);
-		return;
-	}
-
-	if (is_gzip_package(scratch, kernel_size) || is_lz4_package(scratch, kernel_size)) {
-		dprintf(INFO, "Decompressing the kernel...\n");
-		kernel_scratch = scratch + kernel_size;
-		ret = decompress(scratch, kernel_size, kernel_scratch,
-				 scratch_size - kernel_size, NULL, &kernel_size);
-		if (ret) {
-			dprintf(INFO, "Failed to decompress the kernel: %d\n", ret);
-			return;
-		}
-	} else {
-		kernel_scratch = scratch;
-	}
-
 	/*
 	 * The tags and ramdisk are placed at the top of the boot memory
 	 * area; make sure the initramfs leaves enough room for them.
@@ -651,14 +630,87 @@ static void lk2nd_boot_label(struct label *label)
 		return;
 	}
 
-	choose_addrs(kernel_scratch, ramdisk_size, &addrs);
-
-	if (kernel_size > addrs.kernel_max_size) {
-		dprintf(INFO, "Kernel too big: %u > %u\n",
-			kernel_size, addrs.kernel_max_size);
+	ret = fs_open_file(label->kernel, &kfile);
+	if (ret < 0) {
+		dprintf(INFO, "Failed to open the kernel: %d\n", ret);
 		return;
 	}
-	memmove(addrs.kernel, kernel_scratch, kernel_size);
+	ret = fs_stat_file(kfile, &kstat);
+	if (ret < 0 || kstat.size <= 0 || kstat.size > 512 * 1024 * 1024) {
+		dprintf(INFO, "Failed to stat the kernel: %d\n", ret);
+		fs_close_file(kfile);
+		return;
+	}
+
+	/* Only the header is needed to compute the load addresses. */
+	ret = fs_read_file(kfile, &kbuf, 0, sizeof(kbuf));
+	if (ret < 0 || (size_t)ret != sizeof(kbuf)) {
+		dprintf(INFO, "Failed to read the kernel header: %d\n", ret);
+		fs_close_file(kfile);
+		return;
+	}
+
+	compressed = is_gzip_package((unsigned char *)&kbuf, sizeof(kbuf)) ||
+		     is_lz4_package((unsigned char *)&kbuf, sizeof(kbuf));
+
+	if (compressed) {
+		if ((uint64_t)kstat.size > scratch_size) {
+			dprintf(INFO, "Kernel too big for scratch: %u\n", (unsigned)kstat.size);
+			fs_close_file(kfile);
+			return;
+		}
+
+		ret = fs_read_file(kfile, scratch, 0, kstat.size);
+		if (ret != kstat.size) {
+			dprintf(INFO, "Failed to load the kernel: %d\n", ret);
+			fs_close_file(kfile);
+			return;
+		}
+
+		kernel_size = ((ret >> 4) + 1) << 4;
+		dprintf(INFO, "Decompressing the kernel...\n");
+		kernel_scratch = scratch + kernel_size;
+		ret = decompress(scratch, (unsigned int)kstat.size, kernel_scratch,
+				 scratch_size - kernel_size, NULL, &kernel_size);
+		if (ret) {
+			dprintf(INFO, "Failed to decompress the kernel: %d\n", ret);
+			fs_close_file(kfile);
+			return;
+		}
+
+		choose_addrs(kernel_scratch, ramdisk_size, &addrs);
+
+		if (kernel_size > addrs.kernel_max_size) {
+			dprintf(INFO, "Kernel too big: %u > %u\n",
+				kernel_size, addrs.kernel_max_size);
+			fs_close_file(kfile);
+			return;
+		}
+		memmove(addrs.kernel, kernel_scratch, kernel_size);
+	} else {
+		kernel_size = ((kstat.size >> 4) + 1) << 4;
+
+		choose_addrs(&kbuf, ramdisk_size, &addrs);
+
+		if (kernel_size > addrs.kernel_max_size) {
+			dprintf(INFO, "Kernel too big: %u > %u\n",
+				kernel_size, addrs.kernel_max_size);
+			fs_close_file(kfile);
+			return;
+		}
+
+		/*
+		 * Load the kernel directly to its final address and
+		 * skip the scratch buffer and the extra copy.
+		 */
+		ret = fs_read_file(kfile, addrs.kernel, 0, kstat.size);
+		if (ret != kstat.size) {
+			dprintf(INFO, "Failed to load the kernel: %d\n", ret);
+			fs_close_file(kfile);
+			return;
+		}
+	}
+	fs_close_file(kfile);
 
 	ret = fs_load_file(label->dtb, addrs.tags, MAX_TAGS_SIZE);
 	if (ret < 0) {
