@@ -213,52 +213,69 @@ FASTBOOT_REGISTER("oem ramoops console", cmd_oem_ramoops_console);
 
 static void cmd_oem_ramoops_dump(const char *arg, void *data, unsigned sz)
 {
-	unsigned long size = target_get_max_flash_size();
-	void *scratch = target_get_scratch_address();
 	struct ramoops_region region;
-	char response[MAX_RSP_SIZE];
 	struct pram_buf *record;
 	struct kmsg_hdr *header;
-	uint8_t *record_base;
-	int ret;
+	uint8_t *record_base, *out;
+	size_t out_cap, out_len = 0, src_len, i;
+	unsigned int scratch_size = target_get_max_flash_size();
+	uLongf avail;
+	int ret, records = 0;
+	char response[MAX_RSP_SIZE];
 
 	get_ramoops_region(&region);
 
-	record_base = region.base;
-	record = (struct pram_buf*)record_base;
-	header = (struct kmsg_hdr*)record->data;
+	out = target_get_scratch_address();
+	out_cap = scratch_size - region.size;
 
 	/*
-	 * FIXME: this is pretty much useless right now.
-	 * 1) This only checks the first record, not all of them.
-	 * 2) This can't really work without ECC...
+	 * NOTE: This cannot verify ECC, so records that fail validation
+	 * are skipped, but corruption that passes the record checks may
+	 * still be returned.
 	 */
+	for (i = 0; i < region.dump_size / region.record_size; ++i) {
+		record_base = region.base + i * region.record_size;
+		record = (struct pram_buf *)record_base;
+		header = (struct kmsg_hdr *)record->data;
 
-	/* the record header is written by the previous kernel, validate it */
-	if (record->sig != PERSISTENT_RAM_SIG ||
-	    record->size < sizeof(struct kmsg_hdr) ||
-	    record->size > region.record_size - sizeof(*record) ||
-	    record->size > target_get_max_flash_size()) {
+		/* the record header is written by the previous kernel, validate it */
+		if (record->sig != PERSISTENT_RAM_SIG ||
+		    record->size < sizeof(struct kmsg_hdr) ||
+		    record->size > region.record_size - sizeof(*record) ||
+		    header->magic != RAMOOPS_KERNMSG_HDR)
+			continue;
+
+		src_len = record->size - sizeof(struct kmsg_hdr);
+		if (!src_len)
+			continue;
+
+		if (header->compressed == 'C') {
+			avail = out_cap - out_len;
+			ret = uncompress(out + out_len, &avail, header->data, src_len);
+			if (ret != Z_OK) {
+				fastboot_fail("Decompression failed.");
+				return;
+			}
+			out_len += avail;
+		} else {
+			if (src_len > out_cap - out_len) {
+				fastboot_fail("Dump too large.");
+				return;
+			}
+			memcpy(out + out_len, header->data, src_len);
+			out_len += src_len;
+		}
+		records++;
+	}
+
+	if (!records) {
 		fastboot_fail("Dump corrupted.");
 		return;
 	}
 
-	memset(scratch, 0, record->size);
-
-	if (header->magic != RAMOOPS_KERNMSG_HDR)
-		fastboot_fail("Dump corrupted.");
-
-	if (header->compressed == 'C') {
-		ret = uncompress(scratch, &size, header->data, record->size);
-		snprintf(response, sizeof(response), "ramoops decompress is %d", ret);
-		fastboot_info(response);
-		if (ret < 0)
-			fastboot_fail("Decompression failed.");
-	} else {
-		size = record->size - sizeof(struct kmsg_hdr);
-		memcpy(scratch, header->data, size);
-	}
-
-	fastboot_stage(scratch, size);
+	snprintf(response, sizeof(response), "ramoops dump: %d records, %zu bytes",
+		 records, out_len);
+	fastboot_info(response);
+	fastboot_stage(out, (unsigned)out_len);
 }
 FASTBOOT_REGISTER("oem ramoops dump", cmd_oem_ramoops_dump);
