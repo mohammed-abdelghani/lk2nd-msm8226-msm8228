@@ -57,8 +57,8 @@ static ssize_t lk2nd_mmc_sdhci_bdev_read_block(struct bdev *bdev, void *buf, bnu
 
 void lk2nd_mmc_sdhci_bio_register(void)
 {
-	struct mmc_bdev *bdev = malloc(sizeof(*bdev));
 	struct mmc_device *mmc;
+	struct mmc_bdev *bdev;
 	char name[32];
 
 	dprintf(INFO, "Registering mmc_sdhci bio devices...\n");
@@ -66,12 +66,27 @@ void lk2nd_mmc_sdhci_bio_register(void)
 
 	if (!mmc) {
 		dprintf(INFO, "SD card MMC is unavailable.\n");
+		return;
+	}
+
+	bdev = malloc(sizeof(*bdev));
+	if (!bdev) {
+		dprintf(CRITICAL, "Failed to allocate mmc bdev\n");
+		return;
+	}
+	if (!mmc->card.block_size) {
+		dprintf(CRITICAL, "Invalid MMC block size\n");
 		free(bdev);
 		return;
 	}
 
 	snprintf(name, sizeof(name), "mmc%d", mmc->config.slot);
 	bio_initialize_bdev(&bdev->dev, name, mmc->card.block_size, mmc->card.capacity / mmc->card.block_size);
+	if (!bdev->dev.name) {
+		dprintf(CRITICAL, "Failed to initialize mmc bdev\n");
+		free(bdev);
+		return;
+	}
 
 	bdev->mmc = mmc;
 	bdev->dev.read_block = lk2nd_mmc_sdhci_bdev_read_block;

@@ -25,9 +25,17 @@ static void lk2nd_wrapper_publish_subdevices(bdev_t *bdev)
 
 	for (i = 0; i < count; ++i) {
 		snprintf(name, sizeof(name), "%sp%d", bdev->name, i);
-		bio_publish_subdevice(bdev->name, name, entries[i].first_lba, entries[i].size);
+		if (bio_publish_subdevice(bdev->name, name, entries[i].first_lba,
+					  entries[i].size) < 0) {
+			dprintf(INFO, "Failed to publish subdevice %s\n", name);
+			continue;
+		}
 
 		subdev = bio_open(name);
+		if (!subdev) {
+			dprintf(INFO, "Failed to open subdevice %s\n", name);
+			continue;
+		}
 		subdev->label = (char *)entries[i].name;
 		bio_close(subdev);
 
@@ -43,8 +51,22 @@ void lk2nd_wrapper_bio_register(void)
 	bdev_t *bdev = malloc(sizeof(*bdev));
 	char name[32] = "wrp0";
 
+	if (!block_size) {
+		dprintf(CRITICAL, "Invalid MMC block size\n");
+		return;
+	}
+	if (!bdev) {
+		dprintf(CRITICAL, "Failed to allocate wrapper bdev\n");
+		return;
+	}
+
 	dprintf(INFO, "Registering wrapper bio devices...\n");
 	bio_initialize_bdev(bdev, name, block_size, card_capacity / block_size);
+	if (!bdev->name) {
+		dprintf(CRITICAL, "Failed to initialize wrapper bdev\n");
+		free(bdev);
+		return;
+	}
 
 	bdev->read_block = lk2nd_wrapper_bdev_read_block;
 

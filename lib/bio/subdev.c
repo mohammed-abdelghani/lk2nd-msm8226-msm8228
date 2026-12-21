@@ -89,11 +89,24 @@ status_t bio_publish_subdevice(const char *parent_dev, const char *subdev, bnum_
 		return -1;
 
 	/* make sure we're able to do this */
-	if (startblock + len > parent->block_count)
+	if (startblock > parent->block_count ||
+	    len > parent->block_count - startblock) {
+		bio_close(parent);
 		return -1;
+	}
 
 	subdev_t *sub = malloc(sizeof(subdev_t));
+	if (!sub) {
+		bio_close(parent);
+		return -1;
+	}
+
 	bio_initialize_bdev(&sub->dev, subdev, parent->block_size, len);
+	if (!sub->dev.name) {
+		bio_close(parent);
+		free(sub);
+		return -1;
+	}
 
 	sub->parent = parent;
 	sub->offset = startblock;
