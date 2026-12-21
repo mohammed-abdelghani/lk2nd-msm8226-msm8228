@@ -61,8 +61,7 @@ void lk2nd_wrapper_bio_register(void)
 	}
 
 	dprintf(INFO, "Registering wrapper bio devices...\n");
-	bio_initialize_bdev(bdev, name, block_size, card_capacity / block_size);
-	if (!bdev->name) {
+	if (bio_initialize_bdev(bdev, name, block_size, card_capacity / block_size) < 0) {
 		dprintf(CRITICAL, "Failed to initialize wrapper bdev\n");
 		free(bdev);
 		return;

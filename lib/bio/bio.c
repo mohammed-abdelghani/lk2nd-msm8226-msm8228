@@ -375,7 +375,7 @@ int bio_ioctl(bdev_t *dev, int request, void *argp)
 	}
 }
 
-void bio_initialize_bdev(bdev_t *dev, const char *name, size_t block_size, bnum_t block_count)
+status_t bio_initialize_bdev(bdev_t *dev, const char *name, size_t block_size, bnum_t block_count)
 {
 	DEBUG_ASSERT(dev);
 	DEBUG_ASSERT(name);
@@ -398,6 +398,8 @@ void bio_initialize_bdev(bdev_t *dev, const char *name, size_t block_size, bnum_
 	dev->write_block = bio_default_write_block;
 	dev->erase = bio_default_erase;
 	dev->close = NULL;
+
+	return dev->name ? 0 : -1;
 }
 
 void bio_register_device(bdev_t *dev)

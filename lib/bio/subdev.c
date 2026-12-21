@@ -101,8 +101,7 @@ status_t bio_publish_subdevice(const char *parent_dev, const char *subdev, bnum_
 		return -1;
 	}
 
-	bio_initialize_bdev(&sub->dev, subdev, parent->block_size, len);
-	if (!sub->dev.name) {
+	if (bio_initialize_bdev(&sub->dev, subdev, parent->block_size, len) < 0) {
 		bio_close(parent);
 		free(sub);
 		return -1;

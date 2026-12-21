@@ -81,8 +81,8 @@ void lk2nd_mmc_sdhci_bio_register(void)
 	}
 
 	snprintf(name, sizeof(name), "mmc%d", mmc->config.slot);
-	bio_initialize_bdev(&bdev->dev, name, mmc->card.block_size, mmc->card.capacity / mmc->card.block_size);
-	if (!bdev->dev.name) {
+	if (bio_initialize_bdev(&bdev->dev, name, mmc->card.block_size,
+				mmc->card.capacity / mmc->card.block_size) < 0) {
 		dprintf(CRITICAL, "Failed to initialize mmc bdev\n");
 		free(bdev);
 		return;

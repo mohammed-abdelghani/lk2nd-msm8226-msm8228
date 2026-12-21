@@ -75,7 +75,7 @@ void bio_register_device(bdev_t *dev);
 void bio_unregister_device(bdev_t *dev);
 
 /* used during bdev construction */
-void bio_initialize_bdev(bdev_t *dev, const char *name, size_t block_size, bnum_t block_count);
+status_t bio_initialize_bdev(bdev_t *dev, const char *name, size_t block_size, bnum_t block_count);
 
 /* debug stuff */
 void bio_dump_devices(void);
