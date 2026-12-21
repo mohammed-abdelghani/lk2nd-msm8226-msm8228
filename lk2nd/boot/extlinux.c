@@ -166,7 +166,7 @@ static int parse_command(char **data, size_t *size, char **command, char **value
 		parse_char(data, size);
 
 	/* The last command may not have a newline. */
-	if (*size == 0 || **data == '\n') {
+	if (*size != 0 && **data == '\n') {
 		**data = '\0';
 		(*data)++;
 		(*size)--;
@@ -190,6 +190,9 @@ static int count_lines(char *data, size_t size)
 		if (data[i] == '\0')
 			break;
 	}
+
+	if (size > 0 && data[size - 1] != '\n')
+		acc++;
 
 	return acc;
 }
