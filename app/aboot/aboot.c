@@ -454,7 +454,7 @@ static void append_cmdline_part(unsigned char **dst, int *have_cmdline, const ch
 {
 	if (*have_cmdline)
 		(*dst)--;
-	while (*(*dst)++ = *part++);
+	while ((*(*dst)++ = *part++));
 	*have_cmdline = 1;
 }
 
