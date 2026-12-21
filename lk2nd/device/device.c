@@ -148,9 +148,17 @@ static void parse_dtb(const void *dtb)
 
 #if WITH_LK2ND_DEVICE_2ND
 	/* Optional SPI display geometry: "lk2nd,spi-display" = <width height bpp> */
-	lkfdt_u32list_get(dtb, node, "lk2nd,spi-display", 0, &lk2nd_dev.spi_width);
-	lkfdt_u32list_get(dtb, node, "lk2nd,spi-display", 1, &lk2nd_dev.spi_height);
-	lkfdt_u32list_get(dtb, node, "lk2nd,spi-display", 2, &lk2nd_dev.spi_bpp);
+	{
+		uint32_t width, height, bpp;
+
+		if (lkfdt_u32list_get(dtb, node, "lk2nd,spi-display", 0, &width) == 0 &&
+		    lkfdt_u32list_get(dtb, node, "lk2nd,spi-display", 1, &height) == 0 &&
+		    lkfdt_u32list_get(dtb, node, "lk2nd,spi-display", 2, &bpp) == 0) {
+			lk2nd_dev.spi_width = width;
+			lk2nd_dev.spi_height = height;
+			lk2nd_dev.spi_bpp = bpp;
+		}
+	}
 #endif
 
 	dprintf(INFO, "Detected device: %s (compatible: %s)\n",
