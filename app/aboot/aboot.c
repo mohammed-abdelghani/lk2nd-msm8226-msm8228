@@ -445,6 +445,19 @@ void update_battery_status(void)
 	snprintf(battery_present,MAX_RSP_SIZE, "%s",target_battery_is_present()? "yes":"no");
 }
 
+/*
+ * Append one cmdline fragment to the output buffer. Fragments are expected
+ * to carry their own leading separating space; the NUL terminator of the
+ * previous fragment is overwritten.
+ */
+static void append_cmdline_part(unsigned char **dst, int *have_cmdline, const char *part)
+{
+	if (*have_cmdline)
+		(*dst)--;
+	while (*(*dst)++ = *part++);
+	*have_cmdline = 1;
+}
+
 unsigned char *update_cmdline(const char * cmdline)
 {
 	int cmdline_len = 0;
@@ -460,6 +473,7 @@ unsigned char *update_cmdline(const char * cmdline)
 #endif
 	int current_active_slot = INVALID;
 	int system_ptn_index = -1;
+	const char *baseband_arg = NULL;
 	unsigned int lun = 0;
 	char lun_char_base = 'a';
 #if VERITY_LE
@@ -579,48 +593,50 @@ unsigned char *update_cmdline(const char * cmdline)
 	switch(target_baseband())
 	{
 		case BASEBAND_APQ:
-			cmdline_len += strlen(baseband_apq);
+			baseband_arg = baseband_apq;
 			break;
 
 		case BASEBAND_MSM:
-			cmdline_len += strlen(baseband_msm);
+			baseband_arg = baseband_msm;
 			break;
 
 		case BASEBAND_CSFB:
-			cmdline_len += strlen(baseband_csfb);
+			baseband_arg = baseband_csfb;
 			break;
 
 		case BASEBAND_SVLTE2A:
-			cmdline_len += strlen(baseband_svlte2a);
+			baseband_arg = baseband_svlte2a;
 			break;
 
 		case BASEBAND_MDM:
-			cmdline_len += strlen(baseband_mdm);
+			baseband_arg = baseband_mdm;
 			break;
 
 		case BASEBAND_MDM2:
-			cmdline_len += strlen(baseband_mdm2);
+			baseband_arg = baseband_mdm2;
 			break;
 
 		case BASEBAND_SGLTE:
-			cmdline_len += strlen(baseband_sglte);
+			baseband_arg = baseband_sglte;
 			break;
 
 		case BASEBAND_SGLTE2:
-			cmdline_len += strlen(baseband_sglte2);
+			baseband_arg = baseband_sglte2;
 			break;
 
 		case BASEBAND_DSDA:
-			cmdline_len += strlen(baseband_dsda);
+			baseband_arg = baseband_dsda;
 			break;
 
 		case BASEBAND_DSDA2:
-			cmdline_len += strlen(baseband_dsda2);
+			baseband_arg = baseband_dsda2;
 			break;
 		case BASEBAND_APQ_NOWGR:
-			cmdline_len += strlen(baseband_apq_nowgr);
+			baseband_arg = baseband_apq_nowgr;
 			break;
 	}
+	if (baseband_arg)
+		cmdline_len += strlen(baseband_arg);
 
 #if DISPLAY_SPLASH_SCREEN
 	if (cmdline) {
@@ -734,7 +750,6 @@ unsigned char *update_cmdline(const char * cmdline)
 #endif
 
 	if (cmdline_len > 0) {
-		const char *src;
 		unsigned char *dst;
 
 		cmdline_final = (unsigned char*) malloc((cmdline_len + 4) & (~3));
@@ -744,210 +759,81 @@ unsigned char *update_cmdline(const char * cmdline)
 
 		/* Save start ptr for debug print */
 		if (have_cmdline) {
-			src = cmdline;
+			const char *src = cmdline;
 			while ((*dst++ = *src++));
 		}
 		if (target_is_emmc_boot()) {
-			src = emmc_cmdline;
-			if (have_cmdline) --dst;
-			have_cmdline = 1;
-			while ((*dst++ = *src++));
+			append_cmdline_part(&dst, &have_cmdline, emmc_cmdline);
 #if USE_BOOTDEV_CMDLINE
-			src = boot_dev_buf;
-			if (have_cmdline &&
-				boot_dev_buf) {
-				--dst;
-				while ((*dst++ = *src++));
-			}
+			if (boot_dev_buf)
+				append_cmdline_part(&dst, &have_cmdline, boot_dev_buf);
 #endif
 			/* Dynamic partition append boot_devices */
-			if (target_dynamic_partition_supported() &&
-				boot_dev_buf) {
-				src = dynamic_bootdev_cmdline;
-				if (have_cmdline) --dst;
-				while ((*dst++ = *src++));
-				src = boot_dev_buf;
-				if (have_cmdline) --dst;
-				while ((*dst++ = *src++));
+			if (target_dynamic_partition_supported() && boot_dev_buf) {
+				append_cmdline_part(&dst, &have_cmdline, dynamic_bootdev_cmdline);
+				append_cmdline_part(&dst, &have_cmdline, boot_dev_buf);
 			}
 		}
 
 #if VERIFIED_BOOT
 		if (VB_M <= target_get_vb_version())
 		{
-			src = verified_state;
-			if(have_cmdline) --dst;
-			have_cmdline = 1;
-			while ((*dst++ = *src++));
-			src = vbsn[boot_state].name;
-			if(have_cmdline) --dst;
-			while ((*dst++ = *src++));
+			append_cmdline_part(&dst, &have_cmdline, verified_state);
+			append_cmdline_part(&dst, &have_cmdline, vbsn[boot_state].name);
 
 			if ((device.verity_mode != 0 ) && (device.verity_mode != 1))
 			{
 				dprintf(CRITICAL, "Devinfo paritition possibly corrupted!!!. Please erase devinfo partition to continue booting\n");
 				ASSERT(0);
 			}
-			src = verity_mode;
-			if(have_cmdline) --dst;
-			while ((*dst++ = *src++));
-			src = vbvm[device.verity_mode].name;
-			if(have_cmdline) -- dst;
-			while ((*dst++ = *src++));
-			src = keymaster_v1;
-			if(have_cmdline) --dst;
-			while ((*dst++ = *src++));
+			append_cmdline_part(&dst, &have_cmdline, verity_mode);
+			append_cmdline_part(&dst, &have_cmdline, vbvm[device.verity_mode].name);
+			append_cmdline_part(&dst, &have_cmdline, keymaster_v1);
 		}
 #endif
 
-		src = usb_sn_cmdline;
-		if (have_cmdline) --dst;
-		have_cmdline = 1;
-		while ((*dst++ = *src++));
-		src = sn_buf;
-		if (have_cmdline) --dst;
-		have_cmdline = 1;
-		while ((*dst++ = *src++));
-		if (warm_boot) {
-			if (have_cmdline) --dst;
-			src = warmboot_cmdline;
-			while ((*dst++ = *src++));
-		}
+		append_cmdline_part(&dst, &have_cmdline, usb_sn_cmdline);
+		append_cmdline_part(&dst, &have_cmdline, sn_buf);
+		if (warm_boot)
+			append_cmdline_part(&dst, &have_cmdline, warmboot_cmdline);
 
-		if (boot_into_recovery && gpt_exists) {
-			src = secondary_gpt_enable;
-			if (have_cmdline) --dst;
-			while ((*dst++ = *src++));
-		}
+		if (boot_into_recovery && gpt_exists)
+			append_cmdline_part(&dst, &have_cmdline, secondary_gpt_enable);
 #ifdef MDTP_SUPPORT
-		if (is_mdtp_activated) {
-			src = mdtp_activated_flag;
-			if (have_cmdline) --dst;
-			while ((*dst++ = *src++));
-		}
+		if (is_mdtp_activated)
+			append_cmdline_part(&dst, &have_cmdline, mdtp_activated_flag);
 #endif
 		if (boot_into_ffbm) {
-			src = androidboot_mode;
-			if (have_cmdline) --dst;
-			while ((*dst++ = *src++));
-			src = ffbm_mode_string;
-			if (have_cmdline) --dst;
-			while ((*dst++ = *src++));
+			append_cmdline_part(&dst, &have_cmdline, androidboot_mode);
+			append_cmdline_part(&dst, &have_cmdline, ffbm_mode_string);
 
-			if(is_systemd_present) {
-				src = systemd_ffbm_mode;
-				if (have_cmdline) --dst;
-				while ((*dst++ = *src++));
-			}
+			if(is_systemd_present)
+				append_cmdline_part(&dst, &have_cmdline, systemd_ffbm_mode);
 
-			src = loglevel;
-			if (have_cmdline) --dst;
-			while ((*dst++ = *src++));
+			append_cmdline_part(&dst, &have_cmdline, loglevel);
 		} else if (boot_reason_alarm) {
-			src = alarmboot_cmdline;
-			if (have_cmdline) --dst;
-			while ((*dst++ = *src++));
+			append_cmdline_part(&dst, &have_cmdline, alarmboot_cmdline);
 		} else if (pause_at_bootup) {
-			src = battchg_pause;
-			if (have_cmdline) --dst;
-			while ((*dst++ = *src++));
+			append_cmdline_part(&dst, &have_cmdline, battchg_pause);
 		}
 
-		if(target_use_signed_kernel() && auth_kernel_img) {
-			src = auth_kernel;
-			if (have_cmdline) --dst;
-			while ((*dst++ = *src++));
-		}
+		if(target_use_signed_kernel() && auth_kernel_img)
+			append_cmdline_part(&dst, &have_cmdline, auth_kernel);
 
-		switch(target_baseband())
-		{
-			case BASEBAND_APQ:
-				src = baseband_apq;
-				if (have_cmdline) --dst;
-				while ((*dst++ = *src++));
-				break;
+		if (baseband_arg)
+			append_cmdline_part(&dst, &have_cmdline, baseband_arg);
 
-			case BASEBAND_MSM:
-				src = baseband_msm;
-				if (have_cmdline) --dst;
-				while ((*dst++ = *src++));
-				break;
-
-			case BASEBAND_CSFB:
-				src = baseband_csfb;
-				if (have_cmdline) --dst;
-				while ((*dst++ = *src++));
-				break;
-
-			case BASEBAND_SVLTE2A:
-				src = baseband_svlte2a;
-				if (have_cmdline) --dst;
-				while ((*dst++ = *src++));
-				break;
-
-			case BASEBAND_MDM:
-				src = baseband_mdm;
-				if (have_cmdline) --dst;
-				while ((*dst++ = *src++));
-				break;
-
-			case BASEBAND_MDM2:
-				src = baseband_mdm2;
-				if (have_cmdline) --dst;
-				while ((*dst++ = *src++));
-				break;
-
-			case BASEBAND_SGLTE:
-				src = baseband_sglte;
-				if (have_cmdline) --dst;
-				while ((*dst++ = *src++));
-				break;
-
-			case BASEBAND_SGLTE2:
-				src = baseband_sglte2;
-				if (have_cmdline) --dst;
-				while ((*dst++ = *src++));
-				break;
-
-			case BASEBAND_DSDA:
-				src = baseband_dsda;
-				if (have_cmdline) --dst;
-				while ((*dst++ = *src++));
-				break;
-
-			case BASEBAND_DSDA2:
-				src = baseband_dsda2;
-				if (have_cmdline) --dst;
-				while ((*dst++ = *src++));
-				break;
-			case BASEBAND_APQ_NOWGR:
-				src = baseband_apq_nowgr;
-				if (have_cmdline) --dst;
-				while ((*dst++ = *src++));
-				break;
-		}
-
-		if (strlen(display_panel_buf)) {
-			src = display_panel_buf;
-			if (have_cmdline) --dst;
-			while ((*dst++ = *src++));
-		}
+		if (strlen(display_panel_buf))
+			append_cmdline_part(&dst, &have_cmdline, display_panel_buf);
 
 		if (have_target_boot_params) {
-			if (have_cmdline) --dst;
-			src = target_boot_params;
-			while ((*dst++ = *src++));
+			append_cmdline_part(&dst, &have_cmdline, target_boot_params);
 			free(target_boot_params);
 		}
 
-		if (partition_multislot_is_supported() && have_cmdline)
-		{
-				src = androidboot_slot_suffix;
-				--dst;
-				while ((*dst++ = *src++));
-				--dst;
-				src = SUFFIX_SLOT(current_active_slot);
-				while ((*dst++ = *src++));
+		if (partition_multislot_is_supported() && have_cmdline) {
+			append_cmdline_part(&dst, &have_cmdline, androidboot_slot_suffix);
+			append_cmdline_part(&dst, &have_cmdline, SUFFIX_SLOT(current_active_slot));
 		}
 
 
@@ -963,49 +849,29 @@ unsigned char *update_cmdline(const char * cmdline)
 		{
 			if (!target_dynamic_partition_supported() &&
 				!boot_into_recovery)
-			{
-				src = skip_ramfs;
-				--dst;
-				while ((*dst++ = *src++));
-			}
+				append_cmdline_part(&dst, &have_cmdline, skip_ramfs);
 
-			src = sys_path_cmdline;
-			--dst;
-			while ((*dst++ = *src++));
-
+			append_cmdline_part(&dst, &have_cmdline, sys_path_cmdline);
 		}
 
 #if HIBERNATION_SUPPORT
 		if (swap_ptn_index != INVALID_PTN)
-		{
-			src = resume_buf;
-			--dst;
-			while ((*dst++ = *src++));
-		}
+			append_cmdline_part(&dst, &have_cmdline, resume_buf);
 #endif
 
 #if TARGET_CMDLINE_SUPPORT
-		if (target_cmdline_buf && target_cmd_line_len)
-		{
-			if (have_cmdline) --dst;
-			src = target_cmdline_buf;
-			while((*dst++ = *src++));
+		if (target_cmdline_buf && target_cmd_line_len) {
+			append_cmdline_part(&dst, &have_cmdline, target_cmdline_buf);
 			free(target_cmdline_buf);
 		}
 #endif
 
 #if !VERITY_LE && DEVICE_TREE
-		if (dtbo_idx != INVALID_PTN) {
-			src = dtbo_idx_str;
-			--dst;
-			while ((*dst++ = *src++));
-		}
+		if (dtbo_idx != INVALID_PTN)
+			append_cmdline_part(&dst, &have_cmdline, dtbo_idx_str);
 
-		if (dtb_idx != INVALID_PTN) {
-			src = dtb_idx_str;
-			--dst;
-			while ((*dst++ = *src++));
-		}
+		if (dtb_idx != INVALID_PTN)
+			append_cmdline_part(&dst, &have_cmdline, dtb_idx_str);
 #endif
 	}
 
