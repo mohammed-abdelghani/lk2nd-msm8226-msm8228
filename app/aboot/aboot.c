@@ -1718,7 +1718,8 @@ int boot_linux_from_mmc(void)
 	 * Check if the kernel image is a gzip package. If yes, need to decompress it.
 	 * If not, continue booting.
 	 */
-	if (is_gzip_package((unsigned char *)(image_addr + page_size), hdr->kernel_size))
+	if (is_gzip_package((unsigned char *)(image_addr + page_size), hdr->kernel_size) ||
+	    is_lz4_package((unsigned char *)(image_addr + page_size), hdr->kernel_size))
 	{
 		out_addr = (unsigned char *)(image_addr + imagesize_actual + page_size);
 		out_avai_len = target_get_max_flash_size() - imagesize_actual - page_size;
@@ -1833,7 +1834,8 @@ int boot_linux_from_mmc(void)
 			return -1;
 		}
 
-		if (is_gzip_package((unsigned char *)dt_table_offset + dt_entry.offset, dt_entry.size))
+		if (is_gzip_package((unsigned char *)dt_table_offset + dt_entry.offset, dt_entry.size) ||
+		    is_lz4_package((unsigned char *)dt_table_offset + dt_entry.offset, dt_entry.size))
 		{
 			unsigned int compressed_size = 0;
 			out_addr += out_len;
@@ -2760,7 +2762,8 @@ int copy_dtb(uint8_t *boot_image_start, unsigned int scratch_offset)
 		}
 
 		best_match_dt_addr = (unsigned char *)boot_image_start + dt_image_offset + dt_entry.offset;
-		if (is_gzip_package(best_match_dt_addr, dt_entry.size))
+		if (is_gzip_package(best_match_dt_addr, dt_entry.size) ||
+		    is_lz4_package(best_match_dt_addr, dt_entry.size))
 		{
 			out_addr = (unsigned char *)target_get_scratch_address() + scratch_offset;
 			out_avai_len = target_get_max_flash_size() - scratch_offset;
@@ -2949,7 +2952,8 @@ void cmd_boot(const char *arg, void *data, unsigned sz)
 	 * Check if the kernel image is a gzip package. If yes, need to decompress it.
 	 * If not, continue booting.
 	 */
-	if (is_gzip_package((unsigned char *)(data + page_size), hdr->kernel_size))
+	if (is_gzip_package((unsigned char *)(data + page_size), hdr->kernel_size) ||
+	    is_lz4_package((unsigned char *)(data + page_size), hdr->kernel_size))
 	{
 		out_addr = (unsigned char *)target_get_scratch_address();
 		out_addr = (unsigned char *)(out_addr + image_actual + page_size);

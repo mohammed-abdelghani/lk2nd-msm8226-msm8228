@@ -41,12 +41,154 @@
 #include "inffast.h"
 #include "decompress.h"
 #include <sys/types.h>	/* for size_t */
+#include <stdint.h>
 #include <string.h>
 #include <debug.h>
 #include <malloc.h>
 
 #define GZIP_HEADER_LEN 10
 #define GZIP_FILENAME_LIMIT 256
+
+/*
+ * LZ4 legacy format, as produced by "lz4 -l" and used by the kernel's
+ * CONFIG_KERNEL_LZ4: a 0x184C2102 magic followed by chunks, each
+ * prefixed with a 4-byte little-endian compressed size.
+ */
+#define LZ4_LEGACY_MAGIC	0x184C2102
+
+static uint32_t rd_le32(const uint8_t *p)
+{
+	return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+	       ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+/*
+ * Decode a single LZ4 block. Returns 0 on success and stores the
+ * decompressed size in out_len, or -1 on malformed input.
+ */
+static int lz4_block_decode(const uint8_t *in, size_t in_len,
+			    uint8_t *out, size_t out_cap, size_t *out_len)
+{
+	const uint8_t *ip = in;
+	const uint8_t *in_end = in + in_len;
+	uint8_t *op = out;
+	uint8_t *out_end = out + out_cap;
+
+	while (ip < in_end) {
+		unsigned int token = *ip++;
+		size_t lit_len = token >> 4;
+
+		if (lit_len == 15) {
+			unsigned int s;
+
+			do {
+				if (ip >= in_end)
+					return -1;
+				s = *ip++;
+				lit_len += s;
+			} while (s == 255);
+		}
+
+		if ((size_t)(in_end - ip) < lit_len ||
+		    (size_t)(out_end - op) < lit_len)
+			return -1;
+		memcpy(op, ip, lit_len);
+		op += lit_len;
+		ip += lit_len;
+
+		if (ip >= in_end)
+			break; /* last sequence carries literals only */
+
+		if (in_end - ip < 2)
+			return -1;
+
+		unsigned int offset = ip[0] | (ip[1] << 8);
+		ip += 2;
+		if (offset == 0 || offset > (size_t)(op - out))
+			return -1;
+
+		size_t match_len = (token & 0xF) + 4;
+		if ((token & 0xF) == 15) {
+			unsigned int s;
+
+			do {
+				if (ip >= in_end)
+					return -1;
+				s = *ip++;
+				match_len += s;
+			} while (s == 255);
+		}
+
+		if ((size_t)(out_end - op) < match_len)
+			return -1;
+
+		{
+			const uint8_t *m = op - offset;
+			size_t k;
+
+			for (k = 0; k < match_len; k++)
+				op[k] = m[k];
+		}
+		op += match_len;
+	}
+
+	*out_len = op - out;
+	return 0;
+}
+
+/*
+ * Decompress an LZ4 legacy stream (CONFIG_KERNEL_LZ4 format).
+ * Returns 0 on success and stores the decompressed size in out_len.
+ */
+static int unlz4_decompress(const uint8_t *src, size_t src_len,
+			    uint8_t *dst, size_t dst_cap, size_t *out_len)
+{
+	uint8_t *outp = dst;
+	size_t pos = 0;
+
+	if (src_len < 4 || rd_le32(src) != LZ4_LEGACY_MAGIC)
+		return -1;
+	pos += 4;
+	src_len -= 4;
+
+	for (;;) {
+		uint32_t csize;
+		size_t dlen;
+
+		if (src_len < 4)
+			break; /* trailing bytes mark the end of the stream */
+
+		csize = rd_le32(src + pos);
+		pos += 4;
+		src_len -= 4;
+
+		if (csize == LZ4_LEGACY_MAGIC)
+			continue;
+		if (csize == 0)
+			break;
+		if (csize > src_len)
+			return -1;
+
+		if (lz4_block_decode(src + pos, csize, outp,
+				     dst_cap - (size_t)(outp - dst), &dlen) < 0)
+			return -1;
+		outp += dlen;
+		pos += csize;
+		src_len -= csize;
+	}
+
+	*out_len = outp - dst;
+	return 0;
+}
+
+/*
+ * check if the input "buf" file is an LZ4 legacy package
+ * (CONFIG_KERNEL_LZ4 kernel image).
+ */
+int is_lz4_package(unsigned char *buf, unsigned int len)
+{
+	return len >= 4 && buf && rd_le32(buf) == LZ4_LEGACY_MAGIC;
+}
 
 static void zlib_free(voidpf qpaque, void *addr)
 {
@@ -75,6 +217,21 @@ int decompress(unsigned char *in_buf, unsigned int in_len,
 	struct z_stream_s *stream;
 	int rc = -1;
 	int i;
+
+	if (is_lz4_package(in_buf, in_len)) {
+		size_t dlen;
+
+		if (unlz4_decompress(in_buf, in_len, out_buf,
+				     out_buf_len, &dlen)) {
+			dprintf(INFO, "lz4 decompression failed.\n");
+			return -1;
+		}
+		if (pos)
+			*pos = in_len;
+		if (out_len)
+			*out_len = dlen;
+		return 0;
+	}
 
 	if (in_len < GZIP_HEADER_LEN) {
 		dprintf(INFO, "the input data is not a gzip package.\n");

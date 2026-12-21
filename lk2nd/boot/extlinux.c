@@ -629,7 +629,7 @@ static void lk2nd_boot_label(struct label *label)
 		return;
 	}
 
-	if (is_gzip_package(scratch, kernel_size)) {
+	if (is_gzip_package(scratch, kernel_size) || is_lz4_package(scratch, kernel_size)) {
 		dprintf(INFO, "Decompressing the kernel...\n");
 		kernel_scratch = scratch + kernel_size;
 		ret = decompress(scratch, kernel_size, kernel_scratch,
