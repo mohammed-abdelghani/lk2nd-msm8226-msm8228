@@ -289,8 +289,10 @@ void display_fastboot_menu(void)
 	fbcon_puts_ln(SILVER, y, incr, true, LK2ND_VERSION);
 	if (lk2nd_dev.model)
 		fbcon_puts_ln(SILVER, y, incr, true, lk2nd_dev.model);
+	else if (lk2nd_dev.compatible)
+		fbcon_puts_ln(SILVER, y, incr, true, lk2nd_dev.compatible);
 	else
-		fbcon_puts_ln(RED, y, incr, true, "Unknown (FIXME!)");
+		fbcon_puts_ln(SILVER, y, incr, true, "Unknown");
 	y += incr;
 
 	fbcon_puts_ln(RED, y, incr, true, "Fastboot mode");
