@@ -3,6 +3,7 @@
 #define LK2ND_DEVICE_DEVICE_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 struct lk2nd_panel {
 	const char *name;
@@ -44,6 +45,11 @@ struct lk2nd_device {
 	const char *device;
 	const char *carrier;
 	const char *radio;
+
+	/* SPI display geometry from "lk2nd,spi-display" (0 = unset). */
+	uint32_t spi_width;
+	uint32_t spi_height;
+	uint32_t spi_bpp;
 #endif
 };
 extern struct lk2nd_device lk2nd_dev;

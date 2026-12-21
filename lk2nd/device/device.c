@@ -146,6 +146,13 @@ static void parse_dtb(const void *dtb)
 
 	lk2nd_dev.sd_mmc_slot_number = sdhc_slot_get(dtb, node);
 
+#if WITH_LK2ND_DEVICE_2ND
+	/* Optional SPI display geometry: "lk2nd,spi-display" = <width height bpp> */
+	lkfdt_u32list_get(dtb, node, "lk2nd,spi-display", 0, &lk2nd_dev.spi_width);
+	lkfdt_u32list_get(dtb, node, "lk2nd,spi-display", 1, &lk2nd_dev.spi_height);
+	lkfdt_u32list_get(dtb, node, "lk2nd,spi-display", 2, &lk2nd_dev.spi_bpp);
+#endif
+
 	dprintf(INFO, "Detected device: %s (compatible: %s)\n",
 		lk2nd_dev.model, lk2nd_dev.compatible);
 

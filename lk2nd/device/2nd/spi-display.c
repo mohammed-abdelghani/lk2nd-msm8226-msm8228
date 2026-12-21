@@ -30,17 +30,28 @@ static void lk2nd_device2nd_init_spi_display(void)
 	}
 
 	/*
-	 * FIXME: For now we assume that all devices with SPI display use the
-	 * same configuration, since this is mainly used by feature phones with
-	 * similar display panel configurations. This might need additional
-	 * configuration (e.g. via the device tree) in the future.
+	 * The display geometry can be overridden with the "lk2nd,spi-display"
+	 * device tree property (<width height bpp>). Fall back to the common
+	 * 240x320 RGB565 configuration when it is not set.
 	 */
 	fb.base = (void*)MIPI_FB_ADDR;
-	fb.width = 240;
-	fb.height = 320;
+	fb.width = lk2nd_dev.spi_width ? lk2nd_dev.spi_width : 240;
+	fb.height = lk2nd_dev.spi_height ? lk2nd_dev.spi_height : 320;
 	fb.stride = fb.width;
-	fb.bpp = 16;
-	fb.format = FB_FORMAT_RGB565;
+	fb.bpp = lk2nd_dev.spi_bpp ? lk2nd_dev.spi_bpp : 16;
+
+	switch (fb.bpp) {
+	case 16:
+		fb.format = FB_FORMAT_RGB565;
+		break;
+	case 24:
+	case 32:
+		fb.format = FB_FORMAT_RGB888;
+		break;
+	default:
+		dprintf(CRITICAL, "Unsupported SPI display bpp: %u\n", fb.bpp);
+		return;
+	}
 	fb.update_start = mdss_spi_flush;
 
 	ret = mdss_spi_init();
