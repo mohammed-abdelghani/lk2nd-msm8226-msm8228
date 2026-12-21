@@ -39,6 +39,7 @@ typedef struct bdev {
 	off_t size;
 	size_t block_size;
 	bnum_t block_count;
+	/* Borrowed pointer to a partition name; not owned by the bdev. */
 	char *label;
 	bool is_leaf;
 
