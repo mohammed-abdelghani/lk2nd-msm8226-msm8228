@@ -227,6 +227,7 @@ static int parse_conf(char *data, size_t size, struct label *label)
 	const char *default_name = "";
 	int labels_count = 0;
 	int label_idx;
+	int default_idx;
 	int i;
 
 	commands_count = count_lines(data, size);
@@ -245,6 +246,8 @@ static int parse_conf(char *data, size_t size, struct label *label)
 		}
 
 		commands[i].cmd = cmd_to_tok(command);
+		if (commands[i].cmd == CMD_UNKNOWN)
+			dprintf(INFO, "Ignoring unsupported extlinux command '%s'\n", command);
 		commands[i].val = value;
 		i++;
 	}
@@ -295,6 +298,7 @@ static int parse_conf(char *data, size_t size, struct label *label)
 				labels[label_idx].dtbdir = commands[i].val;
 				break;
 			case CMD_FDTOVERLAY:
+				cnt = 0;
 				for (char *c = commands[i].val; *c; c++)
 					if (*c == ' ')
 						cnt++;
@@ -318,16 +322,22 @@ static int parse_conf(char *data, size_t size, struct label *label)
 	}
 
 	default_label = &labels[0];
+	default_idx = 0;
 
 	for (i = 0; i < labels_count; ++i) {
 		if (!strcmp(default_name, labels[i].name)) {
 			default_label = &labels[i];
+			default_idx = i;
 			break;
 		}
 	}
 
 	memcpy(label, default_label, sizeof(*label));
 
+	for (i = 0; i < labels_count; ++i) {
+		if (i != default_idx)
+			free(labels[i].dtboverlays);
+	}
 	free(labels);
 	free(commands);
 
@@ -362,14 +372,18 @@ static bool fs_file_exists(const char *file)
  */
 static char *normalize_path(const char *path, const char *root)
 {
-	char tmp[256];
+	size_t len = strlen(root) + strlen(path) + (path[0] == '/' ? 2 : 11);
+	char *out = malloc(len);
+
+	if (!out)
+		return NULL;
 
 	if (path[0] == '/')
-		snprintf(tmp, sizeof(tmp), "%s/%s", root, path);
+		snprintf(out, len, "%s/%s", root, path);
 	else
-		snprintf(tmp, sizeof(tmp), "%s/extlinux/%s", root, path);
+		snprintf(out, len, "%s/extlinux/%s", root, path);
 
-	return strndup(tmp, sizeof(tmp));
+	return out;
 }
 
 /**
@@ -399,6 +413,8 @@ static bool expand_conf(struct label *label, const char *root)
 		return false;
 
 	label->kernel = normalize_path(label->kernel, root);
+	if (!label->kernel)
+		return false;
 
 	if (!fs_file_exists(label->kernel)) {
 		dprintf(INFO, "Kernel %s does not exist\n", label->kernel);
@@ -454,6 +470,11 @@ static bool expand_conf(struct label *label, const char *root)
 		label->dtb = normalize_path(label->dtb, root);
 	}
 
+	if (!label->dtb) {
+		dprintf(INFO, "Failed to allocate FDT path\n");
+		return false;
+	}
+
 	if (!fs_file_exists(label->dtb)) {
 		dprintf(INFO, "FDT %s does not exist\n", label->dtb);
 		return false;
@@ -463,6 +484,10 @@ static bool expand_conf(struct label *label, const char *root)
 		i = 0;
 		while (label->dtboverlays[i]) {
 			label->dtboverlays[i] = normalize_path(label->dtboverlays[i], root);
+			if (!label->dtboverlays[i]) {
+				dprintf(INFO, "Failed to allocate FDT overlay path\n");
+				return false;
+			}
 			if (!fs_file_exists(label->dtboverlays[i])) {
 				dprintf(INFO, "FDT overlay %s does not exist\n", label->dtboverlays[i]);
 				return false;
@@ -474,6 +499,8 @@ static bool expand_conf(struct label *label, const char *root)
 
 	if (label->initramfs) {
 		label->initramfs = normalize_path(label->initramfs, root);
+		if (!label->initramfs)
+			return false;
 
 		if (!fs_file_exists(label->initramfs)) {
 			dprintf(INFO, "Initramfs %s does not exist\n", label->initramfs);
@@ -481,10 +508,13 @@ static bool expand_conf(struct label *label, const char *root)
 		}
 	}
 
-	if (label->cmdline)
+	if (label->cmdline) {
 		label->cmdline = strdup(label->cmdline);
-	else
+		if (!label->cmdline)
+			return false;
+	} else {
 		label->cmdline = "";
+	}
 
 	return true;
 }
