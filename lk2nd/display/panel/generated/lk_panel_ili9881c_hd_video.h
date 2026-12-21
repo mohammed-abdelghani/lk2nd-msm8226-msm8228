@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// Copyright (c) 2024 FIXME
 // Generated with linux-mdss-dsi-panel-driver-generator from vendor device tree:
-//   Copyright (c) 2014, The Linux Foundation. All rights reserved. (FIXME)
+//   Copyright (c) 2014, The Linux Foundation. All rights reserved.
 
 #ifndef _PANEL_ILI9881C_HD_VIDEO_H_
 #define _PANEL_ILI9881C_HD_VIDEO_H_

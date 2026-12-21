@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// Copyright (c) 2025 FIXME
 // Generated with linux-mdss-dsi-panel-driver-generator from vendor device tree:
-//   Copyright (c) 2014, The Linux Foundation. All rights reserved. (FIXME)
+//   Copyright (c) 2014, The Linux Foundation. All rights reserved.
 
 #ifndef _PANEL_NT35510S_FWVGA_CMD_H_
 #define _PANEL_NT35510S_FWVGA_CMD_H_
@@ -265,7 +264,7 @@ static struct command_state nt35510s_fwvga_cmd_state = {
 };
 
 static struct commandpanel_info nt35510s_fwvga_cmd_command_panel = {
-	/* FIXME: This is a command mode panel */
+	/* This is a command mode panel */
 };
 
 static struct videopanel_info nt35510s_fwvga_cmd_video_panel = {
